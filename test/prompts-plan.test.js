@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildPlanPrompt, buildChatContents, deriveFacts, PLAN_SCHEMA, SYSTEM_INSTRUCTION } from '../src/prompts.js';
-import { normalizePlan, PlanShapeError } from '../src/plan.js';
+import { normalizePlan, toPlainText, PlanShapeError } from '../src/plan.js';
 import { validateProfile, validateChat } from '../src/validation.js';
 import { goodProfile, modelPlan } from './fixtures.js';
 
@@ -65,4 +65,13 @@ test('normalizePlan rejects empty or non-object output', () => {
   assert.throws(() => normalizePlan(null), PlanShapeError);
   assert.throws(() => normalizePlan([]), PlanShapeError);
   assert.throws(() => normalizePlan({ title: 'x' }), PlanShapeError);
+});
+
+test('toPlainText strips Markdown from chat replies but keeps structure', () => {
+  const md = '## Advice\n\n1. **Move play indoors**: closed room.\n   *Impact*: cuts exposure by 38%.\n\n* Use an N95\n- Run the purifier\n\n```\ncode\n```';
+  assert.equal(
+    toPlainText(md),
+    'Advice\n\n1. Move play indoors: closed room.\n   Impact: cuts exposure by 38%.\n\n• Use an N95\n• Run the purifier\n\ncode',
+  );
+  assert.equal(toPlainText('PM2.5 is 2*3 times higher'), 'PM2.5 is 2*3 times higher');
 });

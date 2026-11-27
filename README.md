@@ -105,7 +105,7 @@ Store the key in Secret Manager (`gemini-api-key`) rather than as a plain enviro
 ## Testing
 
 ```bash
-npm test               # 83 tests with the built-in node:test runner
+npm test               # 84 tests with the built-in node:test runner
 npm run test:coverage  # with coverage
 ```
 

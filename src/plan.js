@@ -52,6 +52,22 @@ export function normalizePlan(raw) {
   return plan;
 }
 
+/**
+ * Chat replies are shown as plain text. Remove Markdown emphasis, headings
+ * and code fences the model sometimes adds, keeping list numbers and line breaks.
+ * @param {string} text
+ */
+export function toPlainText(text) {
+  return String(text)
+    .replace(/```[a-z]*\n?/gi, '')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/(\*\*|__)(.+?)\1/g, '$2')
+    .replace(/(^|[\s(])[*_]([^*_\n]+)[*_](?=[\s).,:;!?]|$)/gm, '$1$2')
+    .replace(/^[ \t]*[*-][ \t]+/gm, '• ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 function card(c) {
   return { title: str(c?.title, 160), how: str(c?.how), impact: str(c?.impact) };
 }

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 import { validateProfile, validateChat, ValidationError } from './validation.js';
 import { SYSTEM_INSTRUCTION, PLAN_SCHEMA, buildPlanPrompt, buildChatContents, deriveFacts } from './prompts.js';
-import { normalizePlan, PlanShapeError } from './plan.js';
+import { normalizePlan, toPlainText, PlanShapeError } from './plan.js';
 import { createGeminiClient, AiError } from './gemini.js';
 import { createRateLimiter } from './rateLimit.js';
 import { EXAMPLE_PLAN } from '../public/js/core/examplePlan.js';
@@ -71,7 +71,7 @@ export function createHandler({ ai, limiter = createRateLimiter(), publicDir = P
       const chat = validateChat(await readJson(req));
       if (!ai) throw new HttpError(503, 'The assistant is in demo mode. Set GEMINI_API_KEY on the server to enable chat.');
       const answer = await ai.generateText({ system: SYSTEM_INSTRUCTION, contents: buildChatContents(chat) });
-      return { status: 200, body: { answer: answer.slice(0, 4000) } };
+      return { status: 200, body: { answer: toPlainText(answer).slice(0, 4000) } };
     },
   };
 
