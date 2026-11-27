@@ -119,7 +119,7 @@ test('an unrelated 400 does not switch later requests away from low thinking', a
   assert.deepEqual(sentThinking, [true, false, true], 'the next request asks for low thinking again');
 });
 
-test('an overloaded model hands this request to the next one, without retiring it', async () => {
+test('an overloaded model hands the request to the next one, is skipped for a while, then tried again', async () => {
   const calls = [];
   let overloaded = true;
   const fetchImpl = async (url) => {
@@ -127,14 +127,55 @@ test('an overloaded model hands this request to the next one, without retiring i
     if (overloaded && modelOf(url) === DEFAULT_MODEL) return new Response('{}', { status: 503 });
     return new Response(JSON.stringify(geminiReply('answer')), { status: 200 });
   };
-  const ai = client(fetchImpl);
+  const ai = client(fetchImpl, { cooldownMs: 40 });
   assert.equal(await ai.generateText({ system: 's', contents: [] }), 'answer');
   assert.deepEqual(calls, [DEFAULT_MODEL, FALLBACK_MODELS[1]]);
-  assert.equal(ai.model, DEFAULT_MODEL, 'the preferred model is kept for later requests');
+  assert.equal(ai.model, DEFAULT_MODEL, 'overload is temporary, so the preferred model is not retired');
+
+  await ai.generateText({ system: 's', contents: [] });
+  assert.equal(calls.at(-1), FALLBACK_MODELS[1], 'during the cool-down the next request skips the overloaded model');
+  assert.equal(calls.length, 3);
 
   overloaded = false;
+  await new Promise((resolve) => setTimeout(resolve, 60));
   await ai.generateText({ system: 's', contents: [] });
-  assert.equal(calls.at(-1), DEFAULT_MODEL);
+  assert.equal(calls.at(-1), DEFAULT_MODEL, 'after the cool-down the preferred model is used again');
+});
+
+/** A model that never answers until the request is aborted, like an overloaded backend. */
+function hangsUntilAborted(init) {
+  return new Promise((_, reject) => {
+    const socketStandIn = setTimeout(() => {}, 5_000); // keep the process alive like a real socket
+    init.signal.addEventListener('abort', () => {
+      clearTimeout(socketStandIn);
+      reject(init.signal.reason);
+    });
+  });
+}
+
+test('a model that hangs is abandoned after its share of the time, and the next one answers', async () => {
+  const attempts = [];
+  const fetchImpl = async (url, init) => {
+    if (modelOf(url) === DEFAULT_MODEL) return hangsUntilAborted(init);
+    return new Response(JSON.stringify(geminiReply('answer')), { status: 200 });
+  };
+  // Production shape, scaled down: the total budget leaves more than MIN_RETRY_MS after the first cap.
+  const ai = client(fetchImpl, { timeoutMs: 4_000, attemptTimeoutMs: 50 });
+  const started = Date.now();
+  assert.equal(await ai.generateText({ system: 's', contents: [], onAttempt: (a) => attempts.push(a) }), 'answer');
+  assert.ok(Date.now() - started < 2_000, 'did not wait for the whole budget');
+  assert.deepEqual(
+    attempts.map((a) => [a.model, a.status]),
+    [
+      [DEFAULT_MODEL, 'timeout'],
+      [FALLBACK_MODELS[1], 200],
+    ],
+  );
+});
+
+test('when every model is too slow, the error is a timeout', async () => {
+  const ai = client((_url, init) => hangsUntilAborted(init), { timeoutMs: 3_200, attemptTimeoutMs: 100 });
+  await assert.rejects(ai.generateText({ system: 's', contents: [] }), { code: 'timeout', status: 504 });
 });
 
 test('stops trying more models once the time budget is nearly spent', async () => {

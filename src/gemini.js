@@ -33,6 +33,13 @@ const MODEL_NAME = /^[\w.-]+$/;
 const TRANSIENT = new Set([500, 503]);
 /** Don't start another model attempt with less time than this left. */
 const MIN_RETRY_MS = 3_000;
+/**
+ * Longest wait for one model before trying the next. Overloaded models have been seen
+ * to hang for 90 s and then return 503, which would otherwise use up the whole budget.
+ */
+export const ATTEMPT_TIMEOUT_MS = 45_000;
+/** After a model times out or reports overload, send requests elsewhere for this long. */
+export const COOLDOWN_MS = 120_000;
 
 /**
  * Request body for generateContent (only the fields this app sends).
@@ -65,9 +72,18 @@ const MIN_RETRY_MS = 3_000;
  * @param {string} [options.model]  preferred model; fallbacks are tried after it on 404
  * @param {typeof fetch} [options.fetchImpl]  injectable for tests
  * @param {number} [options.timeoutMs]  budget for one request, across all model attempts
+ * @param {number} [options.attemptTimeoutMs]  longest wait for one model before trying the next
+ * @param {number} [options.cooldownMs]  how long to avoid a model after it times out or is overloaded
  * @returns {GeminiClient}
  */
-export function createGeminiClient({ apiKey, model = DEFAULT_MODEL, fetchImpl = globalThis.fetch, timeoutMs = 60_000 }) {
+export function createGeminiClient({
+  apiKey,
+  model = DEFAULT_MODEL,
+  fetchImpl = globalThis.fetch,
+  timeoutMs = 60_000,
+  attemptTimeoutMs = ATTEMPT_TIMEOUT_MS,
+  cooldownMs = COOLDOWN_MS,
+}) {
   if (!apiKey) throw new Error('GEMINI_API_KEY is required');
   if (!MODEL_NAME.test(model)) throw new Error('GEMINI_MODEL contains invalid characters');
   const candidates = [...new Set([model, ...FALLBACK_MODELS])];
@@ -77,6 +93,22 @@ export function createGeminiClient({ apiKey, model = DEFAULT_MODEL, fetchImpl = 
   // Low thinking keeps plans well inside a serverless time limit. If a model rejects
   // the setting (400), stop sending it.
   let thinkingSupported = true;
+  /** @type {Map<string, number>} model → time until which it is skipped after overload or timeout */
+  const coolingUntil = new Map();
+
+  /** Index of the first model to try: the preferred one, unless it is cooling down. */
+  function firstCandidate() {
+    const now = Date.now();
+    for (let j = current; j < candidates.length; j++) {
+      if ((coolingUntil.get(candidates[j]) ?? 0) <= now) return j;
+    }
+    return current; // every model is cooling down: try the preferred one anyway
+  }
+
+  /** @param {string} modelName */
+  function coolDown(modelName) {
+    if (cooldownMs > 0) coolingUntil.set(modelName, Date.now() + cooldownMs);
+  }
 
   /**
    * @param {GenerateRequest} body
@@ -87,15 +119,19 @@ export function createGeminiClient({ apiKey, model = DEFAULT_MODEL, fetchImpl = 
   async function generate(body, thinkingLevel, onAttempt = () => {}) {
     // One time budget for the whole request, however many models it tries.
     const deadline = Date.now() + timeoutMs;
-    let i = current;
+    let i = firstCandidate();
     let attempts = 0;
-    let overloaded = false;
+    /** @type {AiError | null} why the last model was given up on, if it was overloaded or slow */
+    let lastTransient = null;
     let skipThinking = !thinkingSupported;
 
     while (i < candidates.length) {
       const remaining = deadline - Date.now();
       if (attempts > 0 && remaining < MIN_RETRY_MS) break;
       attempts += 1;
+      // Every model but the last gets a capped share, so one slow model cannot use up the budget.
+      const isLastModel = i === candidates.length - 1;
+      const budget = isLastModel ? remaining : Math.min(remaining, attemptTimeoutMs);
 
       const withThinking = Boolean(thinkingLevel) && !skipThinking;
       const payload = withThinking ? { ...body, generationConfig: { ...body.generationConfig, thinkingConfig: { thinkingLevel } } } : body;
@@ -104,9 +140,16 @@ export function createGeminiClient({ apiKey, model = DEFAULT_MODEL, fetchImpl = 
       const started = Date.now();
       let res;
       try {
-        res = await send(modelName, payload, remaining);
+        res = await send(modelName, payload, budget);
       } catch (err) {
         onAttempt({ model: modelName, status: err?.code ?? 'network', ms: Date.now() - started, thinking });
+        if (err instanceof AiError && err.code === 'timeout') {
+          // Too slow: avoid it for a while and give the next model the time that is left.
+          coolDown(modelName);
+          lastTransient = err;
+          i += 1;
+          continue;
+        }
         throw err;
       }
       onAttempt({ model: modelName, status: res.status, ms: Date.now() - started, thinking });
@@ -122,17 +165,19 @@ export function createGeminiClient({ apiKey, model = DEFAULT_MODEL, fetchImpl = 
         continue;
       }
       if (TRANSIENT.has(res.status)) {
-        // Overloaded or internal error: try the next model for this request only.
-        overloaded = true;
+        // Overloaded or internal error: avoid it for a while and try the next model.
+        coolDown(modelName);
+        lastTransient = new AiError('The AI service is overloaded right now. Please try again in a minute.', 503, 'overloaded');
         i += 1;
         continue;
       }
+      if (res.ok) coolingUntil.delete(modelName);
       // Only stop sending thinkingLevel once a request without it has succeeded,
       // so an unrelated 400 cannot switch every later request to slow default thinking.
       if (res.ok && skipThinking && thinkingLevel) thinkingSupported = false;
       return parse(res);
     }
-    if (overloaded) throw new AiError('The AI service is overloaded right now. Please try again in a minute.', 503, 'overloaded');
+    if (lastTransient) throw lastTransient;
     throw new AiError('No supported Gemini model is available for this API key.', 502, 'model_not_found');
   }
 
