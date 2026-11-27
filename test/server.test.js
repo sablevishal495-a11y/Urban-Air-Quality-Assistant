@@ -54,7 +54,7 @@ test('blocks path traversal and dotfiles', async (t) => {
 });
 
 test('health reports demo or live mode', async () => {
-  assert.deepEqual(await (await fetch(demo.base + '/api/health')).json(), { ok: true, mode: 'demo', model: null });
+  assert.deepEqual(await (await fetch(demo.base + '/api/health')).json(), { ok: true, mode: 'demo', model: null, version: null });
   assert.equal((await (await fetch(live.base + '/api/health')).json()).mode, 'live');
 });
 

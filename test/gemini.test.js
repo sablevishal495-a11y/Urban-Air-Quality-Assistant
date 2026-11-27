@@ -48,6 +48,35 @@ test('reports model_not_found when every model is retired', async () => {
   assert.equal(fetchImpl.calls.length, FALLBACK_MODELS.length + 1);
 });
 
+test('asks for low thinking and keeps the default temperature', async () => {
+  const fetchImpl = fakeGeminiFetch(geminiReply('{"a":1}'));
+  await client(fetchImpl).generateJson({ system: 's', prompt: 'p', schema: {} });
+  const { generationConfig } = fetchImpl.calls[0].body;
+  assert.deepEqual(generationConfig.thinkingConfig, { thinkingLevel: 'low' });
+  assert.equal('temperature' in generationConfig, false);
+});
+
+test('drops thinkingLevel for good if a model rejects it with 400', async () => {
+  const bodies = [];
+  const fetchImpl = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    bodies.push(body);
+    if (body.generationConfig.thinkingConfig) return new Response('{}', { status: 400 });
+    return new Response(JSON.stringify(geminiReply('fine')), { status: 200 });
+  };
+  const ai = client(fetchImpl);
+  assert.equal(await ai.generateText({ system: 's', contents: [] }), 'fine');
+  await ai.generateText({ system: 's', contents: [] });
+  assert.deepEqual(bodies.map((b) => Boolean(b.generationConfig.thinkingConfig)), [true, false, false]);
+});
+
+test('a plain 400 without thinking is an error, not a loop', async () => {
+  let calls = 0;
+  const fetchImpl = async () => { calls += 1; return new Response('{}', { status: 400 }); };
+  await assert.rejects(client(fetchImpl).generateText({ system: 's', contents: [] }), { code: 'http_400' });
+  assert.equal(calls, 2, 'one try with thinking, one without');
+});
+
 test('a rejected key is reported as such, without falling back', async () => {
   const fetchImpl = fakeGeminiFetch({}, { status: 403 });
   await assert.rejects(client(fetchImpl).generateText({ system: 's', contents: [] }), { code: 'key_rejected' });

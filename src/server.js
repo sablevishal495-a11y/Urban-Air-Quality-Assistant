@@ -52,11 +52,12 @@ class HttpError extends Error {
  * @param {ReturnType<typeof createRateLimiter>} [deps.limiter]
  * @param {string} [deps.publicDir]
  * @param {boolean} [deps.trustProxy]  read client IP from X-Forwarded-For (Cloud Run, load balancers)
+ * @param {string | null} [deps.version]  deployed commit, shown by /api/health
  * @param {(msg: object) => void} [deps.log]
  */
-export function createHandler({ ai, limiter = createRateLimiter(), publicDir = PUBLIC_DIR, trustProxy = false, log = () => {} }) {
+export function createHandler({ ai, limiter = createRateLimiter(), publicDir = PUBLIC_DIR, trustProxy = false, version = null, log = () => {} }) {
   const routes = {
-    'GET /api/health': async () => ({ status: 200, body: { ok: true, mode: ai ? 'live' : 'demo', model: ai?.model ?? null } }),
+    'GET /api/health': async () => ({ status: 200, body: { ok: true, mode: ai ? 'live' : 'demo', model: ai?.model ?? null, version } }),
 
     'POST /api/plan': async (req) => {
       const profile = validateProfile(await readJson(req));
@@ -203,6 +204,7 @@ export function depsFromEnv(env = process.env) {
     limiter: createRateLimiter({ limit: Number(env.RATE_LIMIT_PER_MIN) || 10 }),
     // Vercel and Cloud Run sit behind a proxy that sets X-Forwarded-For.
     trustProxy: env.TRUST_PROXY === '1' || Boolean(env.VERCEL),
+    version: env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ?? null,
     log: (entry) => console.log(JSON.stringify({ time: new Date().toISOString(), ...entry })),
   };
 }

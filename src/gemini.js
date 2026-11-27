@@ -43,12 +43,28 @@ export function createGeminiClient({ apiKey, model = DEFAULT_MODEL, fetchImpl = 
   const candidates = [...new Set([model, ...FALLBACK_MODELS])];
   // Index of the first model that has not returned 404; shared by all requests on this instance.
   let current = 0;
+  // Gemini 3 models think at a high level by default, which can take close to a minute.
+  // Low thinking keeps plans well inside a serverless time limit. If a model rejects
+  // the setting (400), stop sending it.
+  let thinkingSupported = true;
 
-  async function generate(body) {
+  /**
+   * @param {object} body  generateContent request body
+   * @param {'low'|'high'} [thinkingLevel]
+   */
+  async function generate(body, thinkingLevel) {
     while (current < candidates.length) {
-      const res = await send(candidates[current], body);
+      const withThinking = Boolean(thinkingLevel && thinkingSupported);
+      const payload = withThinking
+        ? { ...body, generationConfig: { ...body.generationConfig, thinkingConfig: { thinkingLevel } } }
+        : body;
+      const res = await send(candidates[current], payload);
       if (res.status === 404) {
         current += 1; // model retired or not enabled for this key: try the next one
+        continue;
+      }
+      if (res.status === 400 && withThinking) {
+        thinkingSupported = false; // this model does not accept thinkingLevel: retry without it
         continue;
       }
       return parse(res);
@@ -97,11 +113,15 @@ export function createGeminiClient({ apiKey, model = DEFAULT_MODEL, fetchImpl = 
      * @param {{system: string, prompt: string, schema: object}} args
      */
     async generateJson({ system, prompt, schema }) {
-      const { text, finishReason } = await generate({
-        systemInstruction: { parts: [{ text: system }] },
-        contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        generationConfig: { responseMimeType: 'application/json', responseSchema: schema, temperature: 0.4, maxOutputTokens: 16384 },
-      });
+      // Temperature is left at the model default: Gemini 3 can loop when it is lowered.
+      const { text, finishReason } = await generate(
+        {
+          systemInstruction: { parts: [{ text: system }] },
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig: { responseMimeType: 'application/json', responseSchema: schema, maxOutputTokens: 8192 },
+        },
+        'low',
+      );
       if (finishReason === 'MAX_TOKENS') throw new AiError('The plan was cut short. Please try again.', 502, 'truncated');
       try {
         return JSON.parse(text);
@@ -115,11 +135,14 @@ export function createGeminiClient({ apiKey, model = DEFAULT_MODEL, fetchImpl = 
      * @param {{system: string, contents: object[]}} args
      */
     async generateText({ system, contents }) {
-      const { text } = await generate({
-        systemInstruction: { parts: [{ text: system }] },
-        contents,
-        generationConfig: { temperature: 0.5, maxOutputTokens: 4096 },
-      });
+      const { text } = await generate(
+        {
+          systemInstruction: { parts: [{ text: system }] },
+          contents,
+          generationConfig: { maxOutputTokens: 2048 },
+        },
+        'low',
+      );
       return text.trim();
     },
   };
