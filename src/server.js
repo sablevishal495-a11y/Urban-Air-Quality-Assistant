@@ -188,12 +188,30 @@ async function serveStatic(req, res, pathname, publicDir) {
   res.end(req.method === 'HEAD' ? undefined : data);
 }
 
+/**
+ * Build the dependencies from environment variables. Used by the standalone
+ * server and by the Vercel functions in /api, so both behave the same.
+ * @param {Record<string, string | undefined>} env
+ */
+export function depsFromEnv(env = process.env) {
+  const apiKey = env.GEMINI_API_KEY?.trim();
+  const ai = apiKey
+    ? createGeminiClient({ apiKey, model: env.GEMINI_MODEL?.trim() || undefined, timeoutMs: Number(env.GEMINI_TIMEOUT_MS) || 50_000 })
+    : null;
+  return {
+    ai,
+    limiter: createRateLimiter({ limit: Number(env.RATE_LIMIT_PER_MIN) || 10 }),
+    // Vercel and Cloud Run sit behind a proxy that sets X-Forwarded-For.
+    trustProxy: env.TRUST_PROXY === '1' || Boolean(env.VERCEL),
+    log: (entry) => console.log(JSON.stringify({ time: new Date().toISOString(), ...entry })),
+  };
+}
+
 /** Wire up from environment variables and listen. */
 export function start(env = process.env) {
-  const ai = env.GEMINI_API_KEY ? createGeminiClient({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL || undefined }) : null;
-  const limiter = createRateLimiter({ limit: Number(env.RATE_LIMIT_PER_MIN) || 10 });
-  const log = (entry) => console.log(JSON.stringify({ time: new Date().toISOString(), ...entry }));
-  const server = http.createServer(createHandler({ ai, limiter, trustProxy: env.TRUST_PROXY === '1', log }));
+  const deps = depsFromEnv(env);
+  const { ai, log } = deps;
+  const server = http.createServer(createHandler(deps));
   server.headersTimeout = 20_000;
   server.requestTimeout = 90_000;
   const port = Number(env.PORT) || 8080;

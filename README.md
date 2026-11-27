@@ -50,7 +50,12 @@ Node.js server (zero runtime dependencies)
   ├─ src/gemini.js           Gemini REST client (structured JSON output)
   ├─ src/plan.js             normalises model output before it reaches the browser
   └─ src/rateLimit.js        per-client rate limiting
+Vercel
+  ├─ api/{health,plan,chat}.js  serverless routes, all re-exporting api/_handler.js
+  └─ vercel.json             serves /public, sets security headers, 60 s function limit
 ```
+
+The same `createHandler` runs locally (`npm start`), on Vercel and in the Docker image, so every deployment behaves identically and is covered by the same tests.
 
 ### API
 
@@ -63,7 +68,8 @@ Node.js server (zero runtime dependencies)
 ### Google services used
 
 - **Gemini API** (`gemini-2.5-flash` by default) with a system instruction and a `responseSchema`, so plans come back as typed JSON rather than free text that has to be scraped.
-- **Google Cloud Run**: the included `Dockerfile` deploys as-is (see below).
+- **Google AI Studio** for the API key.
+- **Google Cloud Run** as an alternative host: the included `Dockerfile` deploys as-is (see below).
 
 ## Run it locally
 
@@ -75,6 +81,14 @@ npm start                   # http://localhost:8080
 ```
 
 Leave `GEMINI_API_KEY` empty to run in demo mode.
+
+## Deploy to Vercel
+
+1. On [vercel.com/new](https://vercel.com/new), import this GitHub repository. Leave the framework preset as **Other**; `vercel.json` sets everything else (no build step, `public/` as the site, `api/` as functions).
+2. Under **Settings → Environment Variables**, add `GEMINI_API_KEY` with your key from [Google AI Studio](https://aistudio.google.com/apikey), for Production and Preview. Optionally add `GEMINI_MODEL`.
+3. Deploy, then open `/api/health` on your deployment: it should report `"mode": "live"`.
+
+The key lives only in Vercel's encrypted environment variables and is never sent to the browser.
 
 ## Deploy to Cloud Run
 
@@ -91,7 +105,7 @@ Store the key in Secret Manager (`gemini-api-key`) rather than as a plain enviro
 ## Testing
 
 ```bash
-npm test               # 69 tests with the built-in node:test runner
+npm test               # 74 tests with the built-in node:test runner
 npm run test:coverage  # with coverage
 ```
 
