@@ -146,7 +146,8 @@ textarea {
   color: var(--deep-muted);
 }
 .hero .accent {
-  color: #f0a24e;
+  /* Lighter than --accent so small text keeps 4.5:1 contrast on the dark header in both themes. */
+  color: #ffc27a;
 }
 .hero-grid {
   display: grid;
