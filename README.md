@@ -71,11 +71,13 @@ The same `createHandler` runs locally (`npm start`), on Vercel and in the Docker
 
 ### API
 
-| Method | Path          | Body                                          | Returns                   |
-| ------ | ------------- | --------------------------------------------- | ------------------------- |
-| GET    | `/api/health` |                                               | `{ ok, mode: "live"       | "demo", model, version }` | \| "demo", model }` |
-| POST   | `/api/plan`   | household profile                             | `{ source, facts, plan }` |
-| POST   | `/api/chat`   | `{ question, profile, history, planSummary }` | `{ answer }`              |
+| Method | Path          | Body                                          | Returns                                                      |
+| ------ | ------------- | --------------------------------------------- | ------------------------------------------------------------ |
+| GET    | `/api/health` |                                               | `{ ok, mode, model, version }`, where `mode` is live or demo |
+| POST   | `/api/plan`   | household profile                             | `{ source, facts, plan }`                                    |
+| POST   | `/api/chat`   | `{ question, profile, history, planSummary }` | `{ answer }`                                                 |
+
+Plan and chat responses carry a standard `Server-Timing` header listing every Gemini call behind them (model, status, duration, thinking level), so fallbacks and slow responses are visible in the browser's dev tools; the same details go to the server logs when a call fails.
 
 ### Google services used
 
@@ -117,7 +119,7 @@ Store the key in Secret Manager (`gemini-api-key`) rather than as a plain enviro
 ## Testing
 
 ```bash
-npm test               # 120 tests with the built-in node:test runner
+npm test               # 121 tests with the built-in node:test runner
 npm run test:coverage  # with coverage (about 99% of lines, browser modules included)
 ```
 

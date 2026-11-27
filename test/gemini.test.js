@@ -39,6 +39,27 @@ test('falls back to the next model when one is retired, and remembers it', async
   assert.equal(fetchImpl.calls.length, 4);
 });
 
+test('every API call is reported to onAttempt, so fallbacks and latency are visible', async () => {
+  const attempts = [];
+  const ai = client(retiredModels([DEFAULT_MODEL]));
+  await ai.generateText({ system: 's', contents: [], onAttempt: (a) => attempts.push(a) });
+  assert.deepEqual(
+    attempts.map(({ model, status, thinking }) => ({ model, status, thinking })),
+    [
+      { model: DEFAULT_MODEL, status: 404, thinking: 'low' },
+      { model: FALLBACK_MODELS[1], status: 200, thinking: 'low' },
+    ],
+  );
+  assert.ok(attempts.every((a) => Number.isInteger(a.ms) && a.ms >= 0));
+
+  const failed = [];
+  const down = async () => {
+    throw new TypeError('fetch failed');
+  };
+  await assert.rejects(client(down).generateText({ system: 's', contents: [], onAttempt: (a) => failed.push(a) }));
+  assert.equal(failed[0].status, 'network');
+});
+
 test('reports model_not_found when every model is retired', async () => {
   const fetchImpl = retiredModels(['custom-model', ...FALLBACK_MODELS]);
   await assert.rejects(client(fetchImpl, { model: 'custom-model' }).generateText({ system: 's', contents: [] }), {

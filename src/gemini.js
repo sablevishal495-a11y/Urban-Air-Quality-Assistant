@@ -43,10 +43,20 @@ const MIN_RETRY_MS = 3_000;
  */
 
 /**
+ * One call to the Gemini API, reported so latency and fallbacks are visible.
+ * @typedef {object} Attempt
+ * @property {string} model
+ * @property {number | string} status  HTTP status, or 'timeout' / 'network'
+ * @property {number} ms
+ * @property {string} thinking  the thinking level sent, or 'default'
+ */
+/** @typedef {(attempt: Attempt) => void} AttemptListener */
+
+/**
  * @typedef {object} GeminiClient
  * @property {string} model  the model requests currently go to
- * @property {(args: { system: string, prompt: string, schema: object }) => Promise<unknown>} generateJson
- * @property {(args: { system: string, contents: GenerateRequest['contents'] }) => Promise<string>} generateText
+ * @property {(args: { system: string, prompt: string, schema: object, onAttempt?: AttemptListener }) => Promise<unknown>} generateJson
+ * @property {(args: { system: string, contents: GenerateRequest['contents'], onAttempt?: AttemptListener }) => Promise<string>} generateText
  */
 
 /**
@@ -71,9 +81,10 @@ export function createGeminiClient({ apiKey, model = DEFAULT_MODEL, fetchImpl = 
   /**
    * @param {GenerateRequest} body
    * @param {'low'|'high'} [thinkingLevel]
+   * @param {AttemptListener} [onAttempt]  told about every API call, including failed ones
    * @returns {Promise<{ text: string, finishReason: string }>}
    */
-  async function generate(body, thinkingLevel) {
+  async function generate(body, thinkingLevel, onAttempt = () => {}) {
     // One time budget for the whole request, however many models it tries.
     const deadline = Date.now() + timeoutMs;
     let i = current;
@@ -88,7 +99,17 @@ export function createGeminiClient({ apiKey, model = DEFAULT_MODEL, fetchImpl = 
 
       const withThinking = Boolean(thinkingLevel) && !skipThinking;
       const payload = withThinking ? { ...body, generationConfig: { ...body.generationConfig, thinkingConfig: { thinkingLevel } } } : body;
-      const res = await send(candidates[i], payload, remaining);
+      const modelName = candidates[i];
+      const thinking = withThinking ? thinkingLevel : 'default';
+      const started = Date.now();
+      let res;
+      try {
+        res = await send(modelName, payload, remaining);
+      } catch (err) {
+        onAttempt({ model: modelName, status: err?.code ?? 'network', ms: Date.now() - started, thinking });
+        throw err;
+      }
+      onAttempt({ model: modelName, status: res.status, ms: Date.now() - started, thinking });
 
       if (res.status === 404) {
         // Model retired or not enabled for this key: skip it from now on.
@@ -155,9 +176,9 @@ export function createGeminiClient({ apiKey, model = DEFAULT_MODEL, fetchImpl = 
     },
     /**
      * Ask for a JSON object constrained by a response schema.
-     * @param {{system: string, prompt: string, schema: object}} args
+     * @param {{ system: string, prompt: string, schema: object, onAttempt?: AttemptListener }} args
      */
-    async generateJson({ system, prompt, schema }) {
+    async generateJson({ system, prompt, schema, onAttempt }) {
       // Temperature is left at the model default: Gemini 3 can loop when it is lowered.
       const { text, finishReason } = await generate(
         {
@@ -166,6 +187,7 @@ export function createGeminiClient({ apiKey, model = DEFAULT_MODEL, fetchImpl = 
           generationConfig: { responseMimeType: 'application/json', responseSchema: schema, maxOutputTokens: 8192 },
         },
         'low',
+        onAttempt,
       );
       if (finishReason === 'MAX_TOKENS') throw new AiError('The plan was cut short. Please try again.', 502, 'truncated');
       try {
@@ -177,9 +199,9 @@ export function createGeminiClient({ apiKey, model = DEFAULT_MODEL, fetchImpl = 
 
     /**
      * Free-text answer for a multi-turn conversation.
-     * @param {{ system: string, contents: GenerateRequest['contents'] }} args
+     * @param {{ system: string, contents: GenerateRequest['contents'], onAttempt?: AttemptListener }} args
      */
-    async generateText({ system, contents }) {
+    async generateText({ system, contents, onAttempt }) {
       const { text } = await generate(
         {
           systemInstruction: { parts: [{ text: system }] },
@@ -187,6 +209,7 @@ export function createGeminiClient({ apiKey, model = DEFAULT_MODEL, fetchImpl = 
           generationConfig: { maxOutputTokens: 2048 },
         },
         'low',
+        onAttempt,
       );
       return text.trim();
     },

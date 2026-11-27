@@ -11,7 +11,7 @@ import { ValidationError } from './validation.js';
 import { PlanShapeError } from './plan.js';
 import { AiError } from './gemini.js';
 import { createRateLimiter } from './rateLimit.js';
-import { createRoutes } from './routes.js';
+import { createRoutes, serverTiming } from './routes.js';
 import { HttpError, clientIp, sendJson, sendText } from './http.js';
 import { serveStatic, PUBLIC_DIR } from './static.js';
 import { depsFromEnv } from './config.js';
@@ -54,7 +54,9 @@ export function createHandler({
       else await serveStatic(req, res, pathname, publicDir);
     } catch (err) {
       const { status, body, headers } = toErrorResponse(err);
-      if (status >= 500) log({ level: 'error', path: pathname, status, code: err?.code ?? err?.name, message: err?.message });
+      if (status >= 500) {
+        log({ level: 'error', path: pathname, status, code: err?.code ?? err?.name, message: err?.message, attempts: err?.attempts });
+      }
       if (isApi || status !== 404) sendJson(res, status, body, headers);
       else sendText(res, 404, 'Not found');
     } finally {
@@ -79,8 +81,8 @@ export function createHandler({
         throw new HttpError(429, 'Too many requests. Wait a minute and try again.', { 'retry-after': String(verdict.retryAfterSec) });
       }
     }
-    const { status, body } = await route(req);
-    sendJson(res, status, body);
+    const { status, body, headers } = await route(req);
+    sendJson(res, status, body, headers);
   }
 }
 
@@ -92,9 +94,18 @@ export function createHandler({
 export function toErrorResponse(err) {
   if (err instanceof ValidationError) return { status: 400, body: { error: 'Please check the form.', details: err.details } };
   if (err instanceof HttpError) return { status: err.status, body: { error: err.message }, headers: err.headers };
-  if (err instanceof AiError) return { status: err.status, body: { error: err.message, code: err.code } };
+  if (err instanceof AiError) return { status: err.status, body: { error: err.message, code: err.code }, headers: attemptHeaders(err) };
   if (err instanceof PlanShapeError) return { status: 502, body: { error: 'The AI returned an incomplete plan. Please try again.' } };
   return { status: 500, body: { error: 'Something went wrong on our side. Please try again.' } };
+}
+
+/**
+ * A Server-Timing header for errors that carry the Gemini attempts behind them.
+ * @param {Error & { attempts?: import('./gemini.js').Attempt[] }} err
+ * @returns {Record<string, string> | undefined}
+ */
+function attemptHeaders(err) {
+  return err.attempts?.length ? { 'server-timing': serverTiming(err.attempts) } : undefined;
 }
 
 /**

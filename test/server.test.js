@@ -81,6 +81,7 @@ test('live mode asks Gemini and returns a normalised plan', async () => {
     ['07:00', '18:00'],
   );
   assert.match(liveFetch.calls.at(-1).body.contents[0].parts[0].text, /New Delhi/);
+  assert.match(res.headers.get('server-timing'), /^gemini-1;dur=\d+;desc="gemini-3\.8-flash 200 thinking:low"$/);
 });
 
 test('chat works live and is refused in demo mode', async () => {
@@ -122,6 +123,7 @@ test('upstream AI failures surface as safe errors', async () => {
     const text = await res.text();
     assert.equal(res.status, 429);
     assert.doesNotMatch(text, /secret-key/);
+    assert.match(res.headers.get('server-timing'), /^gemini-1;dur=\d+;desc="gemini-3\.8-flash 429 thinking:low"$/);
   } finally {
     await s.close();
   }
