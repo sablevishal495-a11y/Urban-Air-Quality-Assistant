@@ -8,8 +8,8 @@ import { logJson } from './logger.js';
 
 /** Default per-client limit on AI requests. */
 const DEFAULT_RATE_LIMIT_PER_MIN = 10;
-/** Leaves headroom under Vercel's 60 s function limit. */
-const DEFAULT_GEMINI_TIMEOUT_MS = 50_000;
+/** Gemini budget per request. Leaves headroom under the 120 s function limit in vercel.json. */
+export const DEFAULT_GEMINI_TIMEOUT_MS = 100_000;
 
 /**
  * @param {Record<string, string | undefined>} [env]

@@ -22,7 +22,7 @@ export { depsFromEnv } from './config.js';
 
 const DEFAULT_PORT = 8080;
 const HEADERS_TIMEOUT_MS = 20_000;
-const REQUEST_TIMEOUT_MS = 90_000;
+const REQUEST_TIMEOUT_MS = 130_000;
 
 /**
  * Build the request handler. Everything external is injected so tests can run offline.

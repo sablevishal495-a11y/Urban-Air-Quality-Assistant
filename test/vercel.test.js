@@ -3,7 +3,15 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { depsFromEnv, SECURITY_HEADERS } from '../src/server.js';
+import { DEFAULT_GEMINI_TIMEOUT_MS } from '../src/config.js';
 import { goodProfile } from './fixtures.js';
+
+// api/_handler.js reads process.env when imported. Clear the key so these tests never
+// call the real Gemini API, even when a developer has GEMINI_API_KEY in their shell.
+delete process.env.GEMINI_API_KEY;
+delete process.env.VERCEL_GIT_COMMIT_SHA;
+
+const readVercelConfig = async () => JSON.parse(await readFile(new URL('../vercel.json', import.meta.url), 'utf8'));
 
 test('depsFromEnv runs in demo mode without a key and live mode with one', () => {
   assert.equal(depsFromEnv({}).ai, null);
@@ -45,8 +53,15 @@ test('the Vercel handler serves the API end to end', async () => {
   }
 });
 
+test('the Gemini time budget fits inside the Vercel function limit, with headroom to reply', async () => {
+  const config = await readVercelConfig();
+  const functionLimitMs = config.functions['api/*.js'].maxDuration * 1000;
+  assert.ok(DEFAULT_GEMINI_TIMEOUT_MS + 10_000 <= functionLimitMs, `${DEFAULT_GEMINI_TIMEOUT_MS} ms vs ${functionLimitMs} ms`);
+  assert.ok(functionLimitMs <= 300_000, 'Vercel Hobby allows at most 300 s');
+});
+
 test('vercel.json serves /public and repeats the server security headers', async () => {
-  const config = JSON.parse(await readFile(new URL('../vercel.json', import.meta.url), 'utf8'));
+  const config = await readVercelConfig();
   assert.equal(config.outputDirectory, 'public');
   const headers = Object.fromEntries(config.headers[0].headers.map((h) => [h.key.toLowerCase(), h.value]));
   for (const [key, value] of Object.entries(SECURITY_HEADERS)) {

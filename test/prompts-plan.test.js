@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPlanPrompt, buildChatContents, deriveFacts, PLAN_SCHEMA, SYSTEM_INSTRUCTION } from '../src/prompts.js';
+import { buildPlanPrompt, buildChatContents, deriveFacts, PLAN_SCHEMA, PLAN_ITEM_RANGES, SYSTEM_INSTRUCTION } from '../src/prompts.js';
 import { normalizePlan, toPlainText, PlanShapeError } from '../src/plan.js';
 import { validateProfile, validateChat } from '../src/validation.js';
 import { goodProfile, modelPlan } from './fixtures.js';
@@ -28,7 +28,21 @@ test('derived facts match the shared AQI maths', () => {
 });
 
 test('the schema requires every plan section', () => {
-  assert.deepEqual(PLAN_SCHEMA.required.sort(), ['community', 'indoor', 'routine', 'summary', 'swaps', 'title', 'watchFor']);
+  assert.deepEqual([...PLAN_SCHEMA.required].sort(), ['community', 'indoor', 'routine', 'summary', 'swaps', 'title', 'watchFor']);
+});
+
+test('the schema asks for no more items than normalizePlan keeps', () => {
+  const raw = modelPlan();
+  for (const [section, [min, max]] of Object.entries(PLAN_ITEM_RANGES)) {
+    const property = PLAN_SCHEMA.properties[section];
+    assert.equal(property.minItems, min, section);
+    assert.equal(property.maxItems, max, section);
+    assert.ok(min <= max, section);
+    // A plan with the schema's maximum survives normalisation intact.
+    const item = section === 'watchFor' ? 'Wheezing' : raw[section][0];
+    const plan = normalizePlan({ ...raw, [section]: Array.from({ length: max }, () => item) });
+    assert.equal(plan[section].length, max, section);
+  }
 });
 
 test('chat contents alternate roles and end with the question', () => {

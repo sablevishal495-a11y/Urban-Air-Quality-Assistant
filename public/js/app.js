@@ -42,7 +42,7 @@ async function generatePlan() {
 
   state.busy = true;
   setPlanLoading(true);
-  byId('planStatus').textContent = 'Building your plan. This usually takes 10 to 40 seconds.';
+  byId('planStatus').textContent = 'Building your plan. This usually takes 10 to 40 seconds, occasionally up to a minute.';
   showPlanLoading();
 
   try {

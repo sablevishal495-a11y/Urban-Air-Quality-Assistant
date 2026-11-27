@@ -79,13 +79,14 @@ export function createGeminiClient({ apiKey, model = DEFAULT_MODEL, fetchImpl = 
     let i = current;
     let attempts = 0;
     let overloaded = false;
+    let skipThinking = !thinkingSupported;
 
     while (i < candidates.length) {
       const remaining = deadline - Date.now();
       if (attempts > 0 && remaining < MIN_RETRY_MS) break;
       attempts += 1;
 
-      const withThinking = Boolean(thinkingLevel && thinkingSupported);
+      const withThinking = Boolean(thinkingLevel) && !skipThinking;
       const payload = withThinking ? { ...body, generationConfig: { ...body.generationConfig, thinkingConfig: { thinkingLevel } } } : body;
       const res = await send(candidates[i], payload, remaining);
 
@@ -96,7 +97,7 @@ export function createGeminiClient({ apiKey, model = DEFAULT_MODEL, fetchImpl = 
         continue;
       }
       if (res.status === 400 && withThinking) {
-        thinkingSupported = false; // this model does not accept thinkingLevel: retry without it
+        skipThinking = true; // maybe this model does not accept thinkingLevel: retry once without it
         continue;
       }
       if (TRANSIENT.has(res.status)) {
@@ -105,6 +106,9 @@ export function createGeminiClient({ apiKey, model = DEFAULT_MODEL, fetchImpl = 
         i += 1;
         continue;
       }
+      // Only stop sending thinkingLevel once a request without it has succeeded,
+      // so an unrelated 400 cannot switch every later request to slow default thinking.
+      if (res.ok && skipThinking && thinkingLevel) thinkingSupported = false;
       return parse(res);
     }
     if (overloaded) throw new AiError('The AI service is overloaded right now. Please try again in a minute.', 503, 'overloaded');

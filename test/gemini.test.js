@@ -83,6 +83,21 @@ test('a plain 400 without thinking is an error, not a loop', async () => {
   assert.equal(calls, 2, 'one try with thinking, one without');
 });
 
+test('an unrelated 400 does not switch later requests away from low thinking', async () => {
+  const sentThinking = [];
+  let failNext = true;
+  const fetchImpl = async (_url, init) => {
+    sentThinking.push(Boolean(JSON.parse(init.body).generationConfig.thinkingConfig));
+    if (failNext) return new Response('{}', { status: 400 }); // e.g. a bad request, not the thinking setting
+    return new Response(JSON.stringify(geminiReply('ok')), { status: 200 });
+  };
+  const ai = client(fetchImpl);
+  await assert.rejects(ai.generateText({ system: 's', contents: [] }), { code: 'http_400' });
+  failNext = false;
+  await ai.generateText({ system: 's', contents: [] });
+  assert.deepEqual(sentThinking, [true, false, true], 'the next request asks for low thinking again');
+});
+
 test('an overloaded model hands this request to the next one, without retiring it', async () => {
   const calls = [];
   let overloaded = true;
