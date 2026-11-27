@@ -29,6 +29,10 @@ export const FALLBACK_MODELS = Object.freeze(['gemini-3.8-flash', 'gemini-3.6-fl
 export const DEFAULT_MODEL = FALLBACK_MODELS[0];
 
 const MODEL_NAME = /^[\w.-]+$/;
+/** Upstream statuses worth retrying on another model (overloaded, internal error). */
+const TRANSIENT = new Set([500, 503]);
+/** Don't start another model attempt with less time than this left. */
+const MIN_RETRY_MS = 3_000;
 
 /**
  * @param {object} options
@@ -53,33 +57,53 @@ export function createGeminiClient({ apiKey, model = DEFAULT_MODEL, fetchImpl = 
    * @param {'low'|'high'} [thinkingLevel]
    */
   async function generate(body, thinkingLevel) {
-    while (current < candidates.length) {
+    // One time budget for the whole request, however many models it tries.
+    const deadline = Date.now() + timeoutMs;
+    let i = current;
+    let attempts = 0;
+    let overloaded = false;
+
+    while (i < candidates.length) {
+      const remaining = deadline - Date.now();
+      if (attempts > 0 && remaining < MIN_RETRY_MS) break;
+      attempts += 1;
+
       const withThinking = Boolean(thinkingLevel && thinkingSupported);
       const payload = withThinking
         ? { ...body, generationConfig: { ...body.generationConfig, thinkingConfig: { thinkingLevel } } }
         : body;
-      const res = await send(candidates[current], payload);
+      const res = await send(candidates[i], payload, remaining);
+
       if (res.status === 404) {
-        current += 1; // model retired or not enabled for this key: try the next one
+        // Model retired or not enabled for this key: skip it from now on.
+        if (i === current) current += 1;
+        i += 1;
         continue;
       }
       if (res.status === 400 && withThinking) {
         thinkingSupported = false; // this model does not accept thinkingLevel: retry without it
         continue;
       }
+      if (TRANSIENT.has(res.status)) {
+        // Overloaded or internal error: try the next model for this request only.
+        overloaded = true;
+        i += 1;
+        continue;
+      }
       return parse(res);
     }
+    if (overloaded) throw new AiError('The AI service is overloaded right now. Please try again in a minute.', 503, 'overloaded');
     throw new AiError('No supported Gemini model is available for this API key.', 502, 'model_not_found');
   }
 
-  async function send(modelName, body) {
+  async function send(modelName, body, budgetMs) {
     try {
       return await fetchImpl(`${API_BASE}/models/${modelName}:generateContent`, {
         method: 'POST',
         // Key goes in a header, never the URL, so it stays out of proxy and access logs.
         headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: AbortSignal.timeout(Math.max(1, budgetMs)),
       });
     } catch (err) {
       if (err?.name === 'TimeoutError') throw new AiError('The AI service took too long. Please try again.', 504, 'timeout');

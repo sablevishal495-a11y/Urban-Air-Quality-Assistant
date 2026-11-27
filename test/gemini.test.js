@@ -77,6 +77,35 @@ test('a plain 400 without thinking is an error, not a loop', async () => {
   assert.equal(calls, 2, 'one try with thinking, one without');
 });
 
+test('an overloaded model hands this request to the next one, without retiring it', async () => {
+  const calls = [];
+  let overloaded = true;
+  const fetchImpl = async (url) => {
+    calls.push(modelOf(url));
+    if (overloaded && modelOf(url) === DEFAULT_MODEL) return new Response('{}', { status: 503 });
+    return new Response(JSON.stringify(geminiReply('answer')), { status: 200 });
+  };
+  const ai = client(fetchImpl);
+  assert.equal(await ai.generateText({ system: 's', contents: [] }), 'answer');
+  assert.deepEqual(calls, [DEFAULT_MODEL, FALLBACK_MODELS[1]]);
+  assert.equal(ai.model, DEFAULT_MODEL, 'the preferred model is kept for later requests');
+
+  overloaded = false;
+  await ai.generateText({ system: 's', contents: [] });
+  assert.equal(calls.at(-1), DEFAULT_MODEL);
+});
+
+test('stops trying more models once the time budget is nearly spent', async () => {
+  let calls = 0;
+  const fetchImpl = async () => {
+    calls += 1;
+    await new Promise((r) => setTimeout(r, 30));
+    return new Response('{}', { status: 503 });
+  };
+  await assert.rejects(client(fetchImpl, { timeoutMs: 40 }).generateText({ system: 's', contents: [] }), { code: 'overloaded' });
+  assert.equal(calls, 1);
+});
+
 test('a rejected key is reported as such, without falling back', async () => {
   const fetchImpl = fakeGeminiFetch({}, { status: 403 });
   await assert.rejects(client(fetchImpl).generateText({ system: 's', contents: [] }), { code: 'key_rejected' });
@@ -101,7 +130,8 @@ test('joins multi-part text answers', async () => {
 test('maps upstream failures to safe, typed errors', async (t) => {
   const cases = [
     [fakeGeminiFetch({}, { status: 429 }), 429, 'rate_limited'],
-    [fakeGeminiFetch({}, { status: 500 }), 502, 'http_500'],
+    [fakeGeminiFetch({}, { status: 502 }), 502, 'http_502'],
+    [fakeGeminiFetch({}, { status: 503 }), 503, 'overloaded'],
     [fakeGeminiFetch({ promptFeedback: { blockReason: 'SAFETY' } }), 422, 'blocked'],
     [fakeGeminiFetch({ candidates: [{ content: { parts: [] }, finishReason: 'SAFETY' }] }), 502, 'blocked'],
     [fakeGeminiFetch(geminiReply('not json')), 502, 'invalid_json'],
