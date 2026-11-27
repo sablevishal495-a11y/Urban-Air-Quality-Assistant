@@ -1,0 +1,20 @@
+{
+  "name": "smog-season-assistant",
+  "version": "1.0.0",
+  "description": "A Gemini-powered assistant that helps families and communities navigate winter smog with low-emission routines, indoor air fixes and sustainable swaps, explaining the impact of each choice.",
+  "type": "module",
+  "main": "src/server.js",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.9"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/server.js",
+    "dev": "node --watch --env-file-if-exists=.env src/server.js",
+    "test": "node --test",
+    "test:coverage": "node --test --experimental-test-coverage",
+    "check": "node --check src/server.js && node --check public/js/app.js"
+  },
+  "keywords": ["air-quality", "smog", "pm2.5", "gemini", "sustainability", "genai"]
+}

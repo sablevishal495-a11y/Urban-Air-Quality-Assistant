@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Smog Season Assistant</title>
+  <meta name="description" content="An AI assistant that helps families plan low-exposure, low-emission days during winter smog, and explains the impact of each choice.">
+  <meta name="theme-color" content="#24343b">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/styles.css">
+  <script type="module" src="/js/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to the planner</a>
+
+  <header class="hero">
+    <div class="wrap hero-grid">
+      <div>
+        <p class="eyebrow">Winter inversion season · household air planning</p>
+        <h1>Breathe easier through <span class="accent">smog season</span></h1>
+        <p class="lede">Tell the assistant where you live and how your household runs. It builds a low-exposure daily routine, indoor air fixes and cleaner swaps, and shows what each choice changes in micrograms, cigarettes and kilograms of CO₂.</p>
+      </div>
+      <section class="reading" aria-labelledby="rdLoc">
+        <h2 class="eyebrow" id="rdLoc">Today in your area</h2>
+        <p class="big"><span class="mono" id="rdValue">—</span> <span class="band" id="rdBand">—</span></p>
+        <p class="small">≈ <span class="mono" id="rdPm">—</span> µg/m³ PM2.5, <span class="mono" id="rdWho">—</span>× the WHO 24-hour guideline</p>
+        <p class="small">Breathing this outdoors all day ≈ <span class="mono accent" id="rdCig">—</span> cigarettes</p>
+        <div class="scale" aria-hidden="true"><i class="b-good"></i><i class="b-moderate"></i><i class="b-sensitive"></i><i class="b-unhealthy"></i><i class="b-very-unhealthy"></i><i class="b-hazardous"></i></div>
+      </section>
+    </div>
+  </header>
+
+  <main id="main" class="wrap bench">
+    <aside class="panel" aria-labelledby="profileHeading">
+      <h2 id="profileHeading" class="panel-title">Your household</h2>
+      <form id="profile" novalidate>
+        <fieldset>
+          <legend>Your air today</legend>
+          <div class="field">
+            <label for="city">City or neighbourhood</label>
+            <input type="text" id="city" name="city" maxlength="80" required autocomplete="address-level2" value="New Delhi (Dwarka)">
+          </div>
+          <div class="row2">
+            <div class="field">
+              <label for="reading">Reading</label>
+              <input type="number" id="reading" name="reading" min="0" max="1500" step="1" required inputmode="numeric" value="380" aria-describedby="readingHelp">
+            </div>
+            <div class="field">
+              <label for="scale">Scale</label>
+              <select id="scale" name="scale"></select>
+            </div>
+          </div>
+          <p class="note" id="readingHelp">Copy the number from your local air app (SAFAR, CPCB, IQAir, AirNow). The scale matters: India AQI 380 and US AQI 380 are different air.</p>
+        </fieldset>
+
+        <fieldset>
+          <legend>Who lives with you</legend>
+          <div class="checks" id="household"></div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Routines</legend>
+          <div class="row2">
+            <div class="field"><label for="commute">Main commute</label><select id="commute" name="commute"></select></div>
+            <div class="field"><label for="commuteMinutes">Minutes each way</label><input type="number" id="commuteMinutes" name="commuteMinutes" min="0" max="240" value="40" inputmode="numeric"></div>
+          </div>
+          <div class="row2">
+            <div class="field"><label for="heating">Heating</label><select id="heating" name="heating"></select></div>
+            <div class="field"><label for="cooking">Cooking fuel</label><select id="cooking" name="cooking"></select></div>
+          </div>
+          <div class="field"><label for="outdoor">Outdoor habit</label><select id="outdoor" name="outdoor"></select></div>
+          <div class="field">
+            <label for="notes">Anything else <span class="optional">(optional)</span></label>
+            <textarea id="notes" name="notes" maxlength="500" rows="3">Ground-floor flat near a busy road. One purifier in the bedroom. Our daughter (7) walks 10 minutes to school.</textarea>
+          </div>
+        </fieldset>
+
+        <p class="error" id="formError" role="alert" hidden></p>
+        <button class="btn" id="go" type="submit">Build our smog plan</button>
+        <p class="note">Plans are written by Google Gemini from your profile. They are general guidance, not medical advice; follow your doctor and local health advisories.</p>
+      </form>
+    </aside>
+
+    <div class="results">
+      <section class="panel" aria-labelledby="planTitle" id="planPanel" aria-busy="false">
+        <div class="status-row"><span class="eyebrow">Your plan</span><span class="tag tag-example" id="planTag">Example plan · Delhi family</span></div>
+        <h2 id="planTitle" class="plan-title">—</h2>
+        <p class="summary" id="planSummary"></p>
+        <p class="sr-only" id="planStatus" role="status" aria-live="polite"></p>
+        <div class="tabs" role="tablist" aria-label="Plan sections">
+          <button type="button" role="tab" id="tab-routine" aria-controls="panel-routine" aria-selected="true">Daily routine</button>
+          <button type="button" role="tab" id="tab-indoor" aria-controls="panel-indoor" aria-selected="false" tabindex="-1">Indoor air fixes</button>
+          <button type="button" role="tab" id="tab-swaps" aria-controls="panel-swaps" aria-selected="false" tabindex="-1">Low-emission swaps</button>
+          <button type="button" role="tab" id="tab-community" aria-controls="panel-community" aria-selected="false" tabindex="-1">Community</button>
+        </div>
+        <div class="tabpanel" role="tabpanel" id="panel-routine" aria-labelledby="tab-routine" tabindex="0"></div>
+        <div class="tabpanel" role="tabpanel" id="panel-indoor" aria-labelledby="tab-indoor" tabindex="0" hidden></div>
+        <div class="tabpanel" role="tabpanel" id="panel-swaps" aria-labelledby="tab-swaps" tabindex="0" hidden></div>
+        <div class="tabpanel" role="tabpanel" id="panel-community" aria-labelledby="tab-community" tabindex="0" hidden></div>
+      </section>
+
+      <section class="watch" aria-labelledby="watchHeading" id="watchBox">
+        <h2 class="eyebrow danger" id="watchHeading">Get medical help if you notice</h2>
+        <ul id="watchList"></ul>
+      </section>
+
+      <section class="panel" aria-labelledby="calcHeading">
+        <div class="status-row"><span class="eyebrow">Room calculator</span><span class="tag">Runs in your browser</span></div>
+        <h2 id="calcHeading" class="section-title">What's in the air of the room you sleep in?</h2>
+        <p class="note">Steady-state mass balance: indoor = (penetration × air exchange × outdoor + indoor smoke ÷ volume) ÷ (air exchange + settling + purifier ÷ volume).</p>
+        <div class="calc">
+          <form class="calc-inputs" id="roomForm" novalidate>
+            <div class="row2">
+              <div class="field"><label for="areaM2">Floor area (m²)</label><input type="number" id="areaM2" min="2" max="500" step="0.5" value="14" inputmode="decimal"></div>
+              <div class="field"><label for="ceilingM">Ceiling height (m)</label><input type="number" id="ceilingM" min="2" max="8" step="0.1" value="2.8" inputmode="decimal"></div>
+            </div>
+            <div class="field"><label for="ach">Windows and doors</label><select id="ach"></select></div>
+            <div class="field">
+              <label for="cadr">Air purifier clean-air rate (CADR)</label>
+              <input type="range" id="cadr" min="0" max="800" step="10" value="250" aria-describedby="cadrValue">
+              <output id="cadrValue" for="cadr" class="mono"></output>
+            </div>
+            <div class="field"><label for="source">Indoor smoke while it's happening</label><select id="source"></select></div>
+          </form>
+          <div class="meter" aria-live="polite">
+            <div>
+              <p class="eyebrow" id="outLabel">Outdoor</p>
+              <div class="bar" role="img" aria-labelledby="outLabel vOut"><span id="bOut"></span><i class="who" id="w1"></i><em id="vOut"></em></div>
+            </div>
+            <div>
+              <p class="eyebrow" id="inLabel">In this room</p>
+              <div class="bar" role="img" aria-labelledby="inLabel vIn"><span id="bIn"></span><i class="who" id="w2"></i><em id="vIn"></em></div>
+            </div>
+            <p class="note">The dark tick marks the WHO 24-hour guideline, 15 µg/m³.</p>
+            <dl class="kpis">
+              <div class="kpi"><dt>Less PM2.5 than outside</dt><dd class="mono" id="kCut">—</dd></div>
+              <div class="kpi"><dt>Cigarettes avoided per 8-hour night</dt><dd class="mono" id="kCig">—</dd></div>
+              <div class="kpi"><dt>Purifier rate to reach 15 µg/m³</dt><dd class="mono" id="kNeed">—</dd></div>
+            </dl>
+            <p id="calcSay"></p>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel chat" aria-labelledby="chatHeading">
+        <div class="status-row"><h2 class="eyebrow" id="chatHeading">Ask the assistant</h2><span class="tag">Knows your profile and plan</span></div>
+        <div class="chips" id="chips">
+          <button type="button">Is it safe to send my child to school today?</button>
+          <button type="button">Which masks fit children properly?</button>
+          <button type="button">How do we get our building to stop burning garbage?</button>
+        </div>
+        <div class="msgs" id="msgs" role="log" aria-live="polite" aria-label="Conversation"></div>
+        <form class="ask" id="askForm">
+          <label for="askIn" class="sr-only">Your question</label>
+          <input type="text" id="askIn" maxlength="600" placeholder="Ask about masks, purifiers, school, exercise…" autocomplete="off">
+          <button class="btn" id="askBtn" type="submit">Ask</button>
+        </form>
+        <p class="note" id="chatNote" hidden></p>
+      </section>
+    </div>
+  </main>
+
+  <footer class="wrap footer">
+    <p>Cigarette equivalence follows Berkeley Earth's rule of thumb (22 µg/m³ PM2.5 over 24 hours ≈ one cigarette). AQI conversions use the US EPA 2024 and India CPCB PM2.5 breakpoints. Estimates are for planning, not diagnosis.</p>
+  </footer>
+</body>
+</html>
