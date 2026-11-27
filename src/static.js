@@ -39,7 +39,9 @@ export function resolvePublicFile(pathname, publicDir) {
   } catch {
     throw new HttpError(400, 'Bad path');
   }
-  if (rel.includes('\0')) throw new HttpError(400, 'Bad path');
+  // NUL bytes and backslashes never appear in our URLs. Refusing backslashes everywhere
+  // gives the same answer on Windows (where they are separators) and Linux (where they are not).
+  if (rel.includes('\0') || rel.includes('\\')) throw new HttpError(400, 'Bad path');
   if (rel.endsWith('/')) rel += 'index.html';
 
   const file = path.resolve(publicDir, `.${path.posix.normalize(rel)}`);

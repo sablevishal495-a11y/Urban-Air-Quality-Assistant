@@ -159,7 +159,16 @@ test('network failures and timeouts become AiErrors', async () => {
   };
   await assert.rejects(client(down).generateText({ system: 's', contents: [] }), { code: 'network' });
 
-  const slow = (_url, init) => new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason)));
+  // A hung request that only ends when the client's timeout aborts it. A real socket keeps the
+  // process alive while waiting; AbortSignal.timeout does not, so hold a timer to stand in for it.
+  const slow = (_url, init) =>
+    new Promise((_, reject) => {
+      const socketStandIn = setTimeout(() => {}, 5_000);
+      init.signal.addEventListener('abort', () => {
+        clearTimeout(socketStandIn);
+        reject(init.signal.reason);
+      });
+    });
   await assert.rejects(client(slow, { timeoutMs: 20 }).generateText({ system: 's', contents: [] }), { code: 'timeout', status: 504 });
 });
 

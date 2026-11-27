@@ -24,7 +24,10 @@ test('resolvePublicFile refuses escapes, dotfiles and bad encodings', () => {
       return e.status;
     }
   };
-  assert.equal(status('/..%5c..%5csrc%5cserver.js'), 404);
+  assert.equal(status('/..%5c..%5csrc%5cserver.js'), 400);
+  assert.equal(status('/js\\app.js'), 400);
+  // Leading ../ segments are clamped at the public root rather than escaping it.
+  assert.equal(resolvePublicFile('/../../src/server.js', PUBLIC_DIR), path.join(PUBLIC_DIR, 'src', 'server.js'));
   assert.equal(status('/.env'), 404);
   assert.equal(status('/%E0%A4%A'), 400);
   assert.equal(status('/a%00.js'), 400);
