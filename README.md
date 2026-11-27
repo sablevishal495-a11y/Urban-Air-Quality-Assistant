@@ -67,7 +67,7 @@ The same `createHandler` runs locally (`npm start`), on Vercel and in the Docker
 
 ### Google services used
 
-- **Gemini API** (`gemini-2.5-flash` by default) with a system instruction and a `responseSchema`, so plans come back as typed JSON rather than free text that has to be scraped.
+- **Gemini API** (`gemini-3.8-flash` by default, falling back to other stable Flash models if Google retires one) with a system instruction and a `responseSchema`, so plans come back as typed JSON rather than free text that has to be scraped.
 - **Google AI Studio** for the API key.
 - **Google Cloud Run** as an alternative host: the included `Dockerfile` deploys as-is (see below).
 
@@ -105,7 +105,7 @@ Store the key in Secret Manager (`gemini-api-key`) rather than as a plain enviro
 ## Testing
 
 ```bash
-npm test               # 74 tests with the built-in node:test runner
+npm test               # 77 tests with the built-in node:test runner
 npm run test:coverage  # with coverage
 ```
 

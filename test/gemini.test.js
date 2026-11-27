@@ -1,9 +1,22 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createGeminiClient, AiError } from '../src/gemini.js';
+import { createGeminiClient, AiError, DEFAULT_MODEL, FALLBACK_MODELS } from '../src/gemini.js';
 import { fakeGeminiFetch, geminiReply } from './fixtures.js';
 
 const client = (fetchImpl, extra = {}) => createGeminiClient({ apiKey: 'test-key', fetchImpl, ...extra });
+const modelOf = (url) => url.match(/models\/([^:]+):generateContent$/)[1];
+
+/** Fake fetch that 404s for the listed models and answers for any other. */
+function retiredModels(retired, text = 'ok') {
+  const calls = [];
+  const fn = async (url) => {
+    calls.push(modelOf(url));
+    if (retired.includes(modelOf(url))) return new Response('{"error":{"code":404}}', { status: 404 });
+    return new Response(JSON.stringify(geminiReply(text)), { status: 200 });
+  };
+  fn.calls = calls;
+  return fn;
+}
 
 test('sends the key in a header, never in the URL', async () => {
   const fetchImpl = fakeGeminiFetch(geminiReply('{"a":1}'));
@@ -11,7 +24,34 @@ test('sends the key in a header, never in the URL', async () => {
   const { url, init } = fetchImpl.calls[0];
   assert.equal(url.includes('test-key'), false);
   assert.equal(init.headers['x-goog-api-key'], 'test-key');
-  assert.match(url, /models\/gemini-2\.5-flash:generateContent$/);
+  assert.equal(modelOf(url), DEFAULT_MODEL);
+});
+
+test('falls back to the next model when one is retired, and remembers it', async () => {
+  const fetchImpl = retiredModels(['gemini-2.5-flash', FALLBACK_MODELS[0]]);
+  const ai = client(fetchImpl, { model: 'gemini-2.5-flash' });
+  assert.equal(await ai.generateText({ system: 's', contents: [] }), 'ok');
+  assert.deepEqual(fetchImpl.calls, ['gemini-2.5-flash', FALLBACK_MODELS[0], FALLBACK_MODELS[1]]);
+  assert.equal(ai.model, FALLBACK_MODELS[1]);
+
+  await ai.generateText({ system: 's', contents: [] });
+  assert.equal(fetchImpl.calls.at(-1), FALLBACK_MODELS[1], 'later calls skip the retired models');
+  assert.equal(fetchImpl.calls.length, 4);
+});
+
+test('reports model_not_found when every model is retired', async () => {
+  const fetchImpl = retiredModels(['custom-model', ...FALLBACK_MODELS]);
+  await assert.rejects(client(fetchImpl, { model: 'custom-model' }).generateText({ system: 's', contents: [] }), {
+    code: 'model_not_found',
+    status: 502,
+  });
+  assert.equal(fetchImpl.calls.length, FALLBACK_MODELS.length + 1);
+});
+
+test('a rejected key is reported as such, without falling back', async () => {
+  const fetchImpl = fakeGeminiFetch({}, { status: 403 });
+  await assert.rejects(client(fetchImpl).generateText({ system: 's', contents: [] }), { code: 'key_rejected' });
+  assert.equal(fetchImpl.calls.length, 1);
 });
 
 test('requests JSON output constrained by the schema', async () => {

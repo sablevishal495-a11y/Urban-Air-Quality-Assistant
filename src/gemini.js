@@ -20,21 +20,45 @@ export class AiError extends Error {
 }
 
 /**
+ * Stable Flash models to try, newest first. Google retires model names over
+ * time (gemini-2.5-flash now returns 404 for new keys), so if the configured
+ * model is gone the client moves down this list instead of failing.
+ * https://aistudio.google.com/docs/models
+ */
+export const FALLBACK_MODELS = Object.freeze(['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest']);
+export const DEFAULT_MODEL = FALLBACK_MODELS[0];
+
+const MODEL_NAME = /^[\w.-]+$/;
+
+/**
  * @param {object} options
  * @param {string} options.apiKey
- * @param {string} [options.model]
+ * @param {string} [options.model]  preferred model; fallbacks are tried after it on 404
  * @param {typeof fetch} [options.fetchImpl]  injectable for tests
  * @param {number} [options.timeoutMs]
  */
-export function createGeminiClient({ apiKey, model = 'gemini-2.5-flash', fetchImpl = globalThis.fetch, timeoutMs = 60_000 }) {
+export function createGeminiClient({ apiKey, model = DEFAULT_MODEL, fetchImpl = globalThis.fetch, timeoutMs = 60_000 }) {
   if (!apiKey) throw new Error('GEMINI_API_KEY is required');
-  if (!/^[\w.-]+$/.test(model)) throw new Error('GEMINI_MODEL contains invalid characters');
-  const url = `${API_BASE}/models/${model}:generateContent`;
+  if (!MODEL_NAME.test(model)) throw new Error('GEMINI_MODEL contains invalid characters');
+  const candidates = [...new Set([model, ...FALLBACK_MODELS])];
+  // Index of the first model that has not returned 404; shared by all requests on this instance.
+  let current = 0;
 
   async function generate(body) {
-    let res;
+    while (current < candidates.length) {
+      const res = await send(candidates[current], body);
+      if (res.status === 404) {
+        current += 1; // model retired or not enabled for this key: try the next one
+        continue;
+      }
+      return parse(res);
+    }
+    throw new AiError('No supported Gemini model is available for this API key.', 502, 'model_not_found');
+  }
+
+  async function send(modelName, body) {
     try {
-      res = await fetchImpl(url, {
+      return await fetchImpl(`${API_BASE}/models/${modelName}:generateContent`, {
         method: 'POST',
         // Key goes in a header, never the URL, so it stays out of proxy and access logs.
         headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
@@ -45,8 +69,11 @@ export function createGeminiClient({ apiKey, model = 'gemini-2.5-flash', fetchIm
       if (err?.name === 'TimeoutError') throw new AiError('The AI service took too long. Please try again.', 504, 'timeout');
       throw new AiError('Could not reach the AI service. Please try again.', 502, 'network');
     }
+  }
 
+  async function parse(res) {
     if (res.status === 429) throw new AiError('The AI service is busy. Wait a minute and try again.', 429, 'rate_limited');
+    if (res.status === 401 || res.status === 403) throw new AiError('The AI service rejected the server’s API key.', 502, 'key_rejected');
     if (!res.ok) throw new AiError('The AI service returned an error. Please try again.', 502, `http_${res.status}`);
 
     const data = await res.json().catch(() => null);
@@ -61,7 +88,10 @@ export function createGeminiClient({ apiKey, model = 'gemini-2.5-flash', fetchIm
   }
 
   return {
-    model,
+    /** The model requests currently go to (changes after a 404 fallback). */
+    get model() {
+      return candidates[Math.min(current, candidates.length - 1)];
+    },
     /**
      * Ask for a JSON object constrained by a response schema.
      * @param {{system: string, prompt: string, schema: object}} args
