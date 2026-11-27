@@ -64,7 +64,7 @@ Node.js server (zero runtime dependencies)
   └─ src/logger.js           structured JSON logs (no request bodies)
 Vercel
   ├─ api/{health,plan,chat}.js  serverless routes, all re-exporting api/_handler.js
-  └─ vercel.json             serves /public, sets security headers, 60 s function limit
+  └─ vercel.json             serves /public, sets security headers, 120 s function limit
 ```
 
 The same `createHandler` runs locally (`npm start`), on Vercel and in the Docker image, so every deployment behaves identically and is covered by the same tests.
@@ -117,11 +117,18 @@ Store the key in Secret Manager (`gemini-api-key`) rather than as a plain enviro
 ## Testing
 
 ```bash
-npm test               # 87 tests with the built-in node:test runner
-npm run test:coverage  # with coverage
+npm test               # 120 tests with the built-in node:test runner
+npm run test:coverage  # with coverage (about 99% of lines, browser modules included)
 ```
 
-Tests run fully offline: the Gemini client takes an injectable `fetch`, so the suite covers request shape, model fallback, error mapping, timeouts, the HTTP API end to end, validation, prompt construction, plan normalisation, the AQI and room maths, rate limiting and path-traversal attempts.
+Tests run fully offline and never call the real Gemini API:
+
+- **Server:** the Gemini client takes an injectable `fetch`, so the suite covers request shape, model fallback, overload and timeout handling, error mapping, the HTTP API end to end, validation, prompt construction, plan normalisation, rate limiting (including behind a proxy) and path-traversal attempts.
+- **Browser:** the real `index.html` is loaded into [jsdom](https://github.com/jsdom/jsdom) and every front-end module is driven as a visitor would: the form and its validation, saving and restoring the profile, the live header and room calculator, WAI-ARIA tab keyboard behaviour, chat, and the full submit-to-plan flow. A test also proves model output containing HTML is shown as text and never executed.
+- **Shared maths:** AQI conversions, bands, cigarette equivalence and the room model.
+- **Consistency checks:** the page only sends profiles the server accepts, the Gemini schema never asks for more items than the server keeps, and the Gemini time budget fits inside the Vercel function limit.
+
+CI runs lint, format and type checks, then the tests on Node 22 and 24 on both Ubuntu and Windows.
 
 ## Code quality
 
@@ -135,7 +142,6 @@ npm run check          # all three
 - Every module has one job (see the architecture above) and documents its types with JSDoc, which `tsc` checks.
 - Named constants instead of magic numbers; shared vocabulary and maths live in `public/js/core/` and are used by both browser and server.
 - `.editorconfig` and `.gitattributes` keep formatting and line endings consistent across editors and operating systems.
-- GitHub Actions runs lint, format and type checks, then the tests on Node 22 and 24, on every push.
 
 ## Security
 

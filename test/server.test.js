@@ -127,6 +127,18 @@ test('upstream AI failures surface as safe errors', async () => {
   }
 });
 
+test('behind a proxy, rate limits key on the forwarded client address', async () => {
+  const s = await serve({ ai: null, trustProxy: true, limiter: createRateLimiter({ limit: 1 }) });
+  try {
+    const from = (ip) => post(s.base, '/api/plan', goodProfile(), { 'x-forwarded-for': `${ip}, 10.0.0.1` });
+    assert.equal((await from('203.0.113.7')).status, 200);
+    assert.equal((await from('203.0.113.7')).status, 429, 'same client is limited');
+    assert.equal((await from('198.51.100.4')).status, 200, 'a different client is not');
+  } finally {
+    await s.close();
+  }
+});
+
 test('rate limits AI endpoints per client', async () => {
   const s = await serve({ ai: null, limiter: createRateLimiter({ limit: 2 }) });
   try {
