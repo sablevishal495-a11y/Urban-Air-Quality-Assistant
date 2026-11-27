@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { createHandler } from '../src/server.js';
 import { createRateLimiter } from '../src/rateLimit.js';
-import { createGeminiClient } from '../src/gemini.js';
+import { createGeminiClient, DEFAULT_MODEL } from '../src/gemini.js';
 import { goodProfile, modelPlan, fakeGeminiFetch, geminiReply } from './fixtures.js';
 
 /** Start a server on a random port and return its base URL plus a closer. */
@@ -81,7 +81,7 @@ test('live mode asks Gemini and returns a normalised plan', async () => {
     ['07:00', '18:00'],
   );
   assert.match(liveFetch.calls.at(-1).body.contents[0].parts[0].text, /New Delhi/);
-  assert.match(res.headers.get('server-timing'), /^gemini-1;dur=\d+;desc="gemini-3\.8-flash 200 thinking:low"$/);
+  assert.match(res.headers.get('server-timing'), new RegExp(`^gemini-1;dur=\\d+;desc="${DEFAULT_MODEL} 200 thinking:low"$`));
 });
 
 test('chat works live and is refused in demo mode', async () => {
@@ -123,7 +123,7 @@ test('upstream AI failures surface as safe errors', async () => {
     const text = await res.text();
     assert.equal(res.status, 429);
     assert.doesNotMatch(text, /secret-key/);
-    assert.match(res.headers.get('server-timing'), /^gemini-1;dur=\d+;desc="gemini-3\.8-flash 429 thinking:low"$/);
+    assert.match(res.headers.get('server-timing'), new RegExp(`^gemini-1;dur=\\d+;desc="${DEFAULT_MODEL} 429 thinking:low"$`));
   } finally {
     await s.close();
   }

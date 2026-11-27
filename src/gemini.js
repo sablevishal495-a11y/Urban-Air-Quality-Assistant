@@ -20,12 +20,14 @@ export class AiError extends Error {
 }
 
 /**
- * Stable Flash models to try, newest first. Google retires model names over
- * time (gemini-2.5-flash now returns 404 for new keys), so if the configured
- * model is gone the client moves down this list instead of failing.
+ * Stable models to try, in order. Flash-Lite comes first: Google recommends it for new
+ * projects, and on the live site it returned full plans in about 5 s while the larger
+ * Flash models were overloaded. The larger models remain as fallbacks. Google also
+ * retires model names (gemini-2.5-flash now returns 404 for new keys), so a missing
+ * model moves the client down this list instead of failing.
  * https://aistudio.google.com/docs/models
  */
-export const FALLBACK_MODELS = Object.freeze(['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest']);
+export const FALLBACK_MODELS = Object.freeze(['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-flash-latest']);
 export const DEFAULT_MODEL = FALLBACK_MODELS[0];
 
 const MODEL_NAME = /^[\w.-]+$/;

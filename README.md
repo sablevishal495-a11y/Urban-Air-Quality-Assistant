@@ -81,7 +81,7 @@ Plan and chat responses carry a standard `Server-Timing` header listing every Ge
 
 ### Google services used
 
-- **Gemini API** (`gemini-3.8-flash` by default) with a system instruction and a `responseSchema`, so plans come back as typed JSON rather than free text that has to be scraped. If a model is retired, overloaded or slow, the server moves to the next stable Flash model: each model gets at most 45 s, and an overloaded one is avoided for 2 minutes, all within one 100 s budget.
+- **Gemini API** (`gemini-3.5-flash-lite` by default: Google recommends it for new projects, and it returns full plans in about 5 s) with a system instruction and a `responseSchema`, so plans come back as typed JSON rather than free text that has to be scraped. If a model is retired, overloaded or slow, the server moves to the next model (`gemini-3.8-flash`, then `gemini-3.6-flash`): each model gets at most 45 s, and an overloaded one is avoided for 2 minutes, all within one 100 s budget.
 - **Google AI Studio** for the API key.
 - **Google Cloud Run** as an alternative host: the included `Dockerfile` deploys as-is (see below).
 
