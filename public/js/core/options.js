@@ -52,6 +52,7 @@ export const LIMITS = Object.freeze({
   questionMax: 600,
   historyTurns: 8,
   historyTextMax: 2000,
+  planSummaryMax: 1000,
   commuteMinutesMax: 240,
   readingMax: { in: 500, us: 500, pm: 1500 },
 });

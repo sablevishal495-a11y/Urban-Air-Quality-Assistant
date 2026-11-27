@@ -35,11 +35,27 @@ const TRANSIENT = new Set([500, 503]);
 const MIN_RETRY_MS = 3_000;
 
 /**
+ * Request body for generateContent (only the fields this app sends).
+ * @typedef {object} GenerateRequest
+ * @property {{ parts: { text: string }[] }} systemInstruction
+ * @property {{ role: 'user' | 'model', parts: { text: string }[] }[]} contents
+ * @property {Record<string, unknown>} generationConfig
+ */
+
+/**
+ * @typedef {object} GeminiClient
+ * @property {string} model  the model requests currently go to
+ * @property {(args: { system: string, prompt: string, schema: object }) => Promise<unknown>} generateJson
+ * @property {(args: { system: string, contents: GenerateRequest['contents'] }) => Promise<string>} generateText
+ */
+
+/**
  * @param {object} options
  * @param {string} options.apiKey
  * @param {string} [options.model]  preferred model; fallbacks are tried after it on 404
  * @param {typeof fetch} [options.fetchImpl]  injectable for tests
- * @param {number} [options.timeoutMs]
+ * @param {number} [options.timeoutMs]  budget for one request, across all model attempts
+ * @returns {GeminiClient}
  */
 export function createGeminiClient({ apiKey, model = DEFAULT_MODEL, fetchImpl = globalThis.fetch, timeoutMs = 60_000 }) {
   if (!apiKey) throw new Error('GEMINI_API_KEY is required');
@@ -53,8 +69,9 @@ export function createGeminiClient({ apiKey, model = DEFAULT_MODEL, fetchImpl = 
   let thinkingSupported = true;
 
   /**
-   * @param {object} body  generateContent request body
+   * @param {GenerateRequest} body
    * @param {'low'|'high'} [thinkingLevel]
+   * @returns {Promise<{ text: string, finishReason: string }>}
    */
   async function generate(body, thinkingLevel) {
     // One time budget for the whole request, however many models it tries.
@@ -69,9 +86,7 @@ export function createGeminiClient({ apiKey, model = DEFAULT_MODEL, fetchImpl = 
       attempts += 1;
 
       const withThinking = Boolean(thinkingLevel && thinkingSupported);
-      const payload = withThinking
-        ? { ...body, generationConfig: { ...body.generationConfig, thinkingConfig: { thinkingLevel } } }
-        : body;
+      const payload = withThinking ? { ...body, generationConfig: { ...body.generationConfig, thinkingConfig: { thinkingLevel } } } : body;
       const res = await send(candidates[i], payload, remaining);
 
       if (res.status === 404) {
@@ -117,7 +132,9 @@ export function createGeminiClient({ apiKey, model = DEFAULT_MODEL, fetchImpl = 
     if (!res.ok) throw new AiError('The AI service returned an error. Please try again.', 502, `http_${res.status}`);
 
     const data = await res.json().catch(() => null);
-    if (data?.promptFeedback?.blockReason) throw new AiError('The request was blocked by the AI safety filter. Try rephrasing.', 422, 'blocked');
+    if (data?.promptFeedback?.blockReason) {
+      throw new AiError('The request was blocked by the AI safety filter. Try rephrasing.', 422, 'blocked');
+    }
     const candidate = data?.candidates?.[0];
     const text = candidate?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
     if (!text.trim()) {
@@ -156,7 +173,7 @@ export function createGeminiClient({ apiKey, model = DEFAULT_MODEL, fetchImpl = 
 
     /**
      * Free-text answer for a multi-turn conversation.
-     * @param {{system: string, contents: object[]}} args
+     * @param {{ system: string, contents: GenerateRequest['contents'] }} args
      */
     async generateText({ system, contents }) {
       const { text } = await generate(

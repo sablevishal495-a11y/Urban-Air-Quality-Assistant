@@ -67,12 +67,18 @@ test('drops thinkingLevel for good if a model rejects it with 400', async () => 
   const ai = client(fetchImpl);
   assert.equal(await ai.generateText({ system: 's', contents: [] }), 'fine');
   await ai.generateText({ system: 's', contents: [] });
-  assert.deepEqual(bodies.map((b) => Boolean(b.generationConfig.thinkingConfig)), [true, false, false]);
+  assert.deepEqual(
+    bodies.map((b) => Boolean(b.generationConfig.thinkingConfig)),
+    [true, false, false],
+  );
 });
 
 test('a plain 400 without thinking is an error, not a loop', async () => {
   let calls = 0;
-  const fetchImpl = async () => { calls += 1; return new Response('{}', { status: 400 }); };
+  const fetchImpl = async () => {
+    calls += 1;
+    return new Response('{}', { status: 400 });
+  };
   await assert.rejects(client(fetchImpl).generateText({ system: 's', contents: [] }), { code: 'http_400' });
   assert.equal(calls, 2, 'one try with thinking, one without');
 });
@@ -148,7 +154,9 @@ test('maps upstream failures to safe, typed errors', async (t) => {
 });
 
 test('network failures and timeouts become AiErrors', async () => {
-  const down = async () => { throw new TypeError('fetch failed'); };
+  const down = async () => {
+    throw new TypeError('fetch failed');
+  };
   await assert.rejects(client(down).generateText({ system: 's', contents: [] }), { code: 'network' });
 
   const slow = (_url, init) => new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason)));

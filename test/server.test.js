@@ -14,7 +14,11 @@ async function serve(deps) {
 }
 
 const post = (base, path, body, headers = {}) =>
-  fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) });
+  fetch(base + path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...headers },
+    body: typeof body === 'string' ? body : JSON.stringify(body),
+  });
 
 let demo, live, liveFetch;
 before(async () => {
@@ -72,7 +76,10 @@ test('live mode asks Gemini and returns a normalised plan', async () => {
   const data = await res.json();
   assert.equal(res.status, 200);
   assert.equal(data.source, 'gemini');
-  assert.deepEqual(data.plan.routine.map((s) => s.time), ['07:00', '18:00']);
+  assert.deepEqual(
+    data.plan.routine.map((s) => s.time),
+    ['07:00', '18:00'],
+  );
   assert.match(liveFetch.calls.at(-1).body.contents[0].parts[0].text, /New Delhi/);
 });
 

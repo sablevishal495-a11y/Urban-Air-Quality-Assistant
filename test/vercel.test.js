@@ -34,7 +34,11 @@ test('the Vercel handler serves the API end to end', async () => {
   try {
     const health = await (await fetch(`${base}/api/health`)).json();
     assert.equal(health.ok, true);
-    const res = await fetch(`${base}/api/plan`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(goodProfile()) });
+    const res = await fetch(`${base}/api/plan`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(goodProfile()),
+    });
     assert.equal(res.status, 200);
   } finally {
     await new Promise((r) => server.close(r));

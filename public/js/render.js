@@ -1,10 +1,14 @@
+/** Renders plan sections as lists. Text is set with textContent only. */
 import { el } from './dom.js';
 
-export const TAB_IDS = ['routine', 'indoor', 'swaps', 'community'];
+/** @typedef {'routine' | 'indoor' | 'swaps' | 'community'} SectionId */
+
+/** Plan sections, in tab order. @type {readonly SectionId[]} */
+export const TAB_IDS = Object.freeze(['routine', 'indoor', 'swaps', 'community']);
 
 /**
  * Render one plan section as a DOM fragment.
- * @param {'routine'|'indoor'|'swaps'|'community'} section
+ * @param {SectionId} section
  * @param {any[]} items
  */
 export function renderPlanSection(section, items) {

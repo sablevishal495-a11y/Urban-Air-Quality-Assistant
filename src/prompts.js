@@ -75,7 +75,7 @@ export const PLAN_SCHEMA = {
 
 /**
  * Facts the server computes itself, so the model reasons from correct numbers.
- * @param {ReturnType<import('./validation.js').validateProfile>} profile
+ * @param {import('./validation.js').Profile} profile
  */
 export function deriveFacts(profile) {
   const pm = toPm25(profile.reading, profile.scale);
@@ -91,7 +91,7 @@ export function deriveFacts(profile) {
 
 /**
  * Describe the household in plain words for the model.
- * @param {ReturnType<import('./validation.js').validateProfile>} profile
+ * @param {import('./validation.js').Profile} profile
  */
 export function describeProfile(profile) {
   const f = deriveFacts(profile);
@@ -112,17 +112,19 @@ export function describeProfile(profile) {
   return `${lines.join('\n')}\n<family_notes>\n${profile.notes || 'none'}\n</family_notes>`;
 }
 
-/** @param {ReturnType<import('./validation.js').validateProfile>} profile */
+/** @param {import('./validation.js').Profile} profile */
 export function buildPlanPrompt(profile) {
   return `Build today's smog plan for this household.\n\n${describeProfile(profile)}\n\nReturn the plan as JSON matching the schema.`;
 }
 
 /**
  * Turn a validated chat request into Gemini `contents`.
- * @param {ReturnType<import('./validation.js').validateChat>} chat
+ * @param {import('./validation.js').ChatRequest} chat
+ * @returns {import('./gemini.js').GenerateRequest['contents']}
  */
 export function buildChatContents({ question, profile, history, planSummary }) {
   const context = `Household profile for this conversation:\n${describeProfile(profile)}\n\nCurrent plan summary: ${planSummary || 'not generated yet'}\n\nAnswer follow-up questions in under 160 words of plain text with concrete steps and the direct impact of each.`;
+  /** @type {import('./gemini.js').GenerateRequest['contents']} */
   const contents = [
     { role: 'user', parts: [{ text: context }] },
     { role: 'model', parts: [{ text: 'Understood. I will answer for this household.' }] },

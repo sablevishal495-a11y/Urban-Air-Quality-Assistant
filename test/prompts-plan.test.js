@@ -35,10 +35,16 @@ test('chat contents alternate roles and end with the question', () => {
   const chat = validateChat({
     question: 'Can we go to the park?',
     profile: goodProfile(),
-    history: [{ role: 'user', text: 'hi' }, { role: 'assistant', text: 'hello' }],
+    history: [
+      { role: 'user', text: 'hi' },
+      { role: 'assistant', text: 'hello' },
+    ],
   });
   const contents = buildChatContents(chat);
-  assert.deepEqual(contents.map((c) => c.role), ['user', 'model', 'user', 'model', 'user']);
+  assert.deepEqual(
+    contents.map((c) => c.role),
+    ['user', 'model', 'user', 'model', 'user'],
+  );
   assert.equal(contents.at(-1).parts[0].text, 'Can we go to the park?');
 });
 
@@ -48,7 +54,10 @@ test('normalizePlan keeps known fields, sorts the routine and fixes bad enums', 
   raw.extra = '<script>alert(1)</script>';
   const plan = normalizePlan(raw);
   assert.equal(plan.extra, undefined);
-  assert.deepEqual(plan.routine.map((s) => s.time), ['', '07:00', '18:00']);
+  assert.deepEqual(
+    plan.routine.map((s) => s.time),
+    ['', '07:00', '18:00'],
+  );
   assert.equal(plan.routine[0].exposure, 'medium');
   assert.equal(plan.swaps[0].effort, 'medium');
 });
@@ -68,7 +77,8 @@ test('normalizePlan rejects empty or non-object output', () => {
 });
 
 test('toPlainText strips Markdown from chat replies but keeps structure', () => {
-  const md = '## Advice\n\n1. **Move play indoors**: closed room.\n   *Impact*: cuts exposure by 38%.\n\n* Use an N95\n- Run the purifier\n\n```\ncode\n```';
+  const md =
+    '## Advice\n\n1. **Move play indoors**: closed room.\n   *Impact*: cuts exposure by 38%.\n\n* Use an N95\n- Run the purifier\n\n```\ncode\n```';
   assert.equal(
     toPlainText(md),
     'Advice\n\n1. Move play indoors: closed room.\n   Impact: cuts exposure by 38%.\n\n• Use an N95\n• Run the purifier\n\ncode',
